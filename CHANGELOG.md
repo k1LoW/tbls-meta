@@ -1,5 +1,10 @@
 # Changelog
 
+## [v0.4.14](https://github.com/k1LoW/tbls-meta/compare/v0.4.13...v0.4.14) - 2026-12-13
+
+### Other Changes
+- chore(deps): bump github.com/klauspost/compress from 1.18.7 to 1.20.2 by @dependabot[bot] in https://github.com/k1LoW/tbls-meta/pull/67
+
 ## [v0.4.13](https://github.com/k1LoW/tbls-meta/compare/v0.4.12...v0.4.13) - 2026-11-18
 
 ### Other Changes
