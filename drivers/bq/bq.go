@@ -100,6 +100,10 @@ func (b *Bigquery) Apply(ctx context.Context, from, to *schema.Schema) error {
 
 	// dataset.Labels
 	create, remove := diffLabels(f.Labels, t.Labels)
+	create, skipped := keyValueLabels(create)
+	for _, l := range skipped {
+		fmt.Printf("Skip: dataset.Labels '%s' is not a 'key:value' label\n", l)
+	}
 	if len(remove) > 0 {
 		for _, l := range remove {
 			fmt.Printf("Remove: dataset.Labels '%s' -> ''\n", l)
@@ -139,6 +143,10 @@ func (b *Bigquery) Apply(ctx context.Context, from, to *schema.Schema) error {
 		}
 		// table.Labels
 		create, remove := diffLabels(ft.Labels, tt.Labels)
+		create, skipped := keyValueLabels(create)
+		for _, l := range skipped {
+			fmt.Printf("Skip: table.%s.Labels '%s' is not a 'key:value' label\n", tt.Name, l)
+		}
 		if len(remove) > 0 {
 			for _, l := range remove {
 				fmt.Printf("Remove: table.%s.Labels '%s' -> ''\n", tt.Name, l)
@@ -198,6 +206,20 @@ func setColumnDescription(ts bigquery.Schema, name, fd, td string) error {
 		}
 	}
 	return fmt.Errorf("not found column '%s'", name)
+}
+
+// keyValueLabels splits labels into BigQuery labels, which tbls represents as
+// "key:value", and the rest. A label without ':' is a documentation-only label
+// with no BigQuery counterpart.
+func keyValueLabels(labels []string) (kv, other []string) {
+	for _, l := range labels {
+		if strings.Contains(l, ":") {
+			kv = append(kv, l)
+		} else {
+			other = append(other, l)
+		}
+	}
+	return kv, other
 }
 
 func diffLabels(from, to []string) ([]string, []string) {
