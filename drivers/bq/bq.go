@@ -60,12 +60,12 @@ func New(client *bigquery.Client, datasetID string) *Bigquery {
 func (b *Bigquery) Plan(ctx context.Context, from, to *schema.Schema) (drivers.Diffs, error) {
 	diffs := drivers.Diffs{}
 
-	f, err := yaml.Marshal(makeSchema(from))
+	f, err := yaml.Marshal(makePlanSchema(from))
 	if err != nil {
 		return diffs, err
 	}
 
-	t, err := yaml.Marshal(makeSchema(to))
+	t, err := yaml.Marshal(makePlanSchema(to))
 	if err != nil {
 		return diffs, err
 	}
@@ -99,25 +99,7 @@ func (b *Bigquery) Apply(ctx context.Context, from, to *schema.Schema) error {
 	}
 
 	// dataset.Labels
-	create, remove := diffLabels(f.Labels, t.Labels)
-	create, skipped := keyValueLabels(create)
-	for _, l := range skipped {
-		fmt.Printf("Skip: dataset.Labels '%s' is not a 'key:value' label\n", l)
-	}
-	if len(remove) > 0 {
-		for _, l := range remove {
-			fmt.Printf("Remove: dataset.Labels '%s' -> ''\n", l)
-			splited := strings.Split(l, ":")
-			mdu.DeleteLabel(splited[0])
-		}
-	}
-	if len(create) > 0 {
-		for _, l := range create {
-			fmt.Printf("Create: dataset.Labels '' -> '%s'\n", l)
-			splited := strings.Split(l, ":")
-			mdu.SetLabel(splited[0], splited[1])
-		}
-	}
+	updateLabels(&mdu, "dataset.Labels", f.Labels, t.Labels)
 
 	if _, err := ds.Update(ctx, mdu, md.ETag); err != nil {
 		return err
@@ -142,25 +124,7 @@ func (b *Bigquery) Apply(ctx context.Context, from, to *schema.Schema) error {
 			mdu.Description = tt.Desc
 		}
 		// table.Labels
-		create, remove := diffLabels(ft.Labels, tt.Labels)
-		create, skipped := keyValueLabels(create)
-		for _, l := range skipped {
-			fmt.Printf("Skip: table.%s.Labels '%s' is not a 'key:value' label\n", tt.Name, l)
-		}
-		if len(remove) > 0 {
-			for _, l := range remove {
-				fmt.Printf("Remove: table.%s.Labels '%s' -> ''\n", tt.Name, l)
-				splited := strings.Split(l, ":")
-				mdu.DeleteLabel(splited[0])
-			}
-		}
-		if len(create) > 0 {
-			for _, l := range create {
-				fmt.Printf("Create: table.%s.Labels '' -> '%s'\n", tt.Name, l)
-				splited := strings.Split(l, ":")
-				mdu.SetLabel(splited[0], splited[1])
-			}
-		}
+		updateLabels(&mdu, fmt.Sprintf("table.%s.Labels", tt.Name), ft.Labels, tt.Labels)
 
 		ts := md.Schema
 
@@ -222,6 +186,54 @@ func keyValueLabels(labels []string) (kv, other []string) {
 	return kv, other
 }
 
+// labelUpdater is implemented by both bigquery.DatasetMetadataToUpdate and
+// bigquery.TableMetadataToUpdate.
+type labelUpdater interface {
+	SetLabel(name, value string)
+	DeleteLabel(name string)
+}
+
+func updateLabels(u labelUpdater, target string, from, to []string) {
+	from, _ = keyValueLabels(from)
+	to, skipped := keyValueLabels(to)
+	for _, l := range skipped {
+		fmt.Printf("Skip: %s '%s' is not a 'key:value' label\n", target, l)
+	}
+
+	create, remove := diffLabels(from, to)
+	created := map[string]bool{}
+	for _, l := range create {
+		key, _ := splitLabel(l)
+		created[key] = true
+	}
+	replaced := map[string]string{}
+	for _, l := range remove {
+		key, _ := splitLabel(l)
+		// The BigQuery client sends null for a deleted key even if the same key
+		// is also set, so a key whose value changes must not be deleted.
+		if created[key] {
+			replaced[key] = l
+			continue
+		}
+		fmt.Printf("Remove: %s '%s' -> ''\n", target, l)
+		u.DeleteLabel(key)
+	}
+	for _, l := range create {
+		key, value := splitLabel(l)
+		if old, ok := replaced[key]; ok {
+			fmt.Printf("Update: %s '%s' -> '%s'\n", target, old, l)
+		} else {
+			fmt.Printf("Create: %s '' -> '%s'\n", target, l)
+		}
+		u.SetLabel(key, value)
+	}
+}
+
+func splitLabel(label string) (key, value string) {
+	key, value, _ = strings.Cut(label, ":")
+	return key, value
+}
+
 func diffLabels(from, to []string) ([]string, []string) {
 	create := []string{}
 	remove := []string{}
@@ -253,6 +265,17 @@ func diffLabels(from, to []string) ([]string, []string) {
 	}
 
 	return create, remove
+}
+
+// makePlanSchema leaves out the labels that Apply skips. makeSchema keeps them
+// because Apply needs them to report the skip.
+func makePlanSchema(in *schema.Schema) *Schema {
+	s := makeSchema(in)
+	s.Labels, _ = keyValueLabels(s.Labels)
+	for _, t := range s.Tables {
+		t.Labels, _ = keyValueLabels(t.Labels)
+	}
+	return s
 }
 
 func makeSchema(in *schema.Schema) *Schema {
