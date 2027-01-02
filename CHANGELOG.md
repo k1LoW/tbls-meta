@@ -1,5 +1,12 @@
 # Changelog
 
+## [v0.4.15](https://github.com/k1LoW/tbls-meta/compare/v0.4.14...v0.4.15) - 2027-01-02
+
+### Other Changes
+- chore(deps): bump github.com/andybalholm/brotli from 1.2.0 to 1.2.7 by @dependabot[bot] in https://github.com/k1LoW/tbls-meta/pull/69
+- fix: skip labels without ':' in apply and update tbls to v1.98.0 by @laughingman7743 in https://github.com/k1LoW/tbls-meta/pull/70
+- fix: update BigQuery labels correctly in apply and plan by @k1LoW in https://github.com/k1LoW/tbls-meta/pull/72
+
 ## [v0.4.14](https://github.com/k1LoW/tbls-meta/compare/v0.4.13...v0.4.14) - 2026-12-13
 
 ### Other Changes
